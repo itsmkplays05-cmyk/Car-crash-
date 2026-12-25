@@ -1,0 +1,248 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Crash Horizon Online</title>
+<style>
+body{margin:0;overflow:hidden;background:#17233b;color:#fff;font:16px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:4vh 8vw;box-sizing:border-box;overflow:auto;background:#17233bdd}
+h1{font:italic 900 clamp(28px,min(8vw,11vh),80px)/.9 Impact,'Arial Black',sans-serif;color:#ffd21f;margin:0}
+button,input{font:600 16px system-ui;padding:12px 18px;border:0;max-width:320px}
+button{background:#ffd21f;color:#17233b}
+#hud{position:fixed;top:12px;left:12px;text-shadow:0 1px 3px #000;white-space:pre;font-size:18px}
+#touch{position:fixed;bottom:12px;left:0;right:0;display:none;justify-content:space-between;padding:0 12px}
+#touch button{width:64px;height:64px;padding:0;margin:3px;opacity:.75;touch-action:none}
+@media (pointer:coarse){#touch{display:flex}}
+</style>
+<div id="hud"></div>
+<div id="touch"><div><button data-k="KeyA">Left</button><button data-k="KeyD">Right</button><button data-k="KeyR">Repair</button></div>
+<div><button data-k="ShiftLeft">Nitro</button><button data-k="Space">Drift</button><button data-k="KeyS">Brake</button><button data-k="KeyW">Gas</button></div></div>
+<div id="menu"><h1>CRASH HORIZON<br>ONLINE</h1>
+<input id="room" maxlength="5" placeholder="Room code (blank: quick join)">
+<button id="kb">Play with keyboard</button><button id="ph">Play on phone</button><button id="pr">Create private room</button></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const $ = id => document.getElementById(id), V = THREE.Vector3;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fb8e0);
+scene.fog = new THREE.Fog(0x8fb8e0, 80, 450);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.5, 900);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.5);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
+sun.shadow.camera.updateProjectionMatrix();
+scene.add(sun, sun.target, new THREE.HemisphereLight(0xbfd8ff, 0x445533, 1.3));
+
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, ...o });
+function box(w, h, d, m, x, y, z, parent = scene, seg = 1) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d, seg, seg, seg), m);
+  b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; parent.add(b); return b;
+}
+// seeded city, the same for every player
+let seed = 20261225;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+box(900, 1, 900, mat(0x4f7a45), 0, -0.5, 0);
+const road = mat(0x33363d, { roughness: 0.6 }), paint = mat(0xe8e8e8), walls = [];
+for (let i = -5; i <= 5; i++) {
+  box(14, 0.02, 700, road, i * 60, 0.01, 0); box(700, 0.02, 14, road, 0, 0.02, i * 60);
+  for (let j = -340; j < 340; j += 12) box(0.25, 0.02, 4, paint, i * 60, 0.035, j);
+}
+const towers = [0x6f8fb0, 0xb0765f, 0x8a8f99, 0x4f6d7a].map(c => mat(c, { metalness: 0.4, roughness: 0.35 }));
+for (let i = -5; i < 5; i++) for (let j = -5; j < 5; j++) {
+  if (rnd() < 0.2) continue;
+  const w = 18 + rnd() * 18, h = 8 + rnd() * 50, x = i * 60 + 30, z = j * 60 + 30;
+  box(w, h, w, towers[rnd() * 4 | 0], x, h / 2, z); walls.push([x, z, w / 2]);
+}
+function makeCar(color) {
+  const g = new THREE.Group(), body = mat(color, { metalness: 0.6, roughness: 0.25 });
+  const glass = mat(0x1a2a3a, { metalness: 0.8, roughness: 0.1 }), dark = mat(0x15161a);
+  const part = (w, h, d, m, x, y, z, core) => { const p = box(w, h, d, m, x, y, z, g, 5); p.userData = { hp: 100, core, home: p.position.clone(), shape: p.geometry.attributes.position.array.slice() }; return p; };
+  part(2, 0.5, 4, body, 0, 0.75, 0, true); part(1.7, 0.6, 1.8, glass, 0, 1.28, -0.3, true);
+  part(1.72, 0.1, 1.5, body, 0, 1.62, -0.35);
+  part(1.9, 0.12, 1.2, body, 0, 1.06, 1.3); part(1.9, 0.12, 0.7, body, 0, 1.06, -1.6);
+  for (const s of [-1, 1]) part(0.1, 0.5, 1.5, body, s * 1.05, 0.82, -0.2);
+  for (const z of [2.1, -2.1]) part(2.1, 0.35, 0.25, dark, 0, 0.65, z);
+  g.wheels = [];
+  for (const [x, z] of [[-1, 1.35], [1, 1.35], [-1, -1.35], [1, -1.35]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.35, 18), dark);
+    w.rotation.z = Math.PI / 2; w.position.set(x, 0.45, z); w.castShadow = true;
+    box(0.5, 0.37, 0.12, paint, 0, 0, 0, w); g.add(w); g.wheels.push(w);
+  }
+  g.flames = [-0.55, 0.55].map(x => {
+    const geo = new THREE.ConeGeometry(0.2, 1, 12).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
+    const f = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3fa9ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    f.position.set(x, 0.65, -2.2); f.visible = false; g.add(f); return f;
+  });
+  scene.add(g); return g;
+}
+const car = makeCar(0xd92b2b);
+const dot = document.createElement('canvas'); dot.width = dot.height = 64;
+const cx = dot.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#fff0'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
+const tex = new THREE.CanvasTexture(dot), puffs = [], debris = [];
+function puff(pos, color, size = 1) {
+  const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false }));
+  p.position.copy(pos); p.scale.setScalar(size); p.life = 1; scene.add(p); puffs.push(p);
+}
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyR' && !e.repeat) fix(); });
+const fix = () => ws?.readyState === 1 ? ws.send('{"t":"repair"}') : repair();
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keyup', e => keys[e.code] = false);
+addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = false));
+for (const b of document.querySelectorAll('[data-k]')) {
+  b.onpointerdown = () => { keys[b.dataset.k] = true; if (b.dataset.k === 'KeyR') fix(); };
+  b.onpointerup = b.onpointercancel = b.onpointerleave = () => keys[b.dataset.k] = false;
+}
+const down = (...k) => k.some(c => keys[c]) ? 1 : 0;
+let heading = 0, engine = 100, nitro = 100, coins = 0, room = '', count = 1, ws, cool = 0;
+const vel = new V();
+
+function crash(point, kmh) {
+  if (kmh < 15 || cool > 0) return;
+  cool = 0.4; engine = Math.max(0, engine - (kmh - 15) * 0.25);
+  car.updateMatrixWorld(true);
+  for (const p of [...car.children]) {
+    if (!p.userData.shape) continue;
+    const hit = p.worldToLocal(point.clone()), a = p.geometry.attributes.position, v = new V();
+    let near = false;
+    for (let i = 0; i < a.count; i++) {
+      v.fromBufferAttribute(a, i);
+      const d = v.distanceTo(hit);
+      if (d > 1.8) continue;
+      near = true;
+      v.lerp(new V(0, 0, 0), Math.min(0.35, kmh / 300) * (1 - d / 1.8));
+      a.setXYZ(i, v.x, v.y, v.z);
+    }
+    a.needsUpdate = true; p.geometry.computeVertexNormals();
+    if (near && kmh > 40) p.userData.hp -= kmh * 0.8;
+    if (p.userData.hp <= 0 && !p.userData.core) {
+      scene.attach(p);
+      p.vel = vel.clone().multiplyScalar(0.6).add(new V(Math.random() * 6 - 3, 6, Math.random() * 6 - 3));
+      debris.push(p);
+    }
+  }
+  for (let i = 0; i < 12; i++) puff(point.clone().add(new V(Math.random() - .5, Math.random(), Math.random() - .5)), 0xffaa33, 0.3);
+}
+function repair() {
+  for (const p of debris.splice(0)) car.add(p);
+  for (const p of car.children) if (p.userData.shape) {
+    p.geometry.attributes.position.array.set(p.userData.shape);
+    p.geometry.attributes.position.needsUpdate = true; p.geometry.computeVertexNormals();
+    p.position.copy(p.userData.home); p.rotation.set(0, 0, 0); p.userData.hp = 100;
+  }
+  engine = 100;
+}
+const remotes = new Map();
+let spawned = false;
+function join(value) {
+  $('menu').style.display = 'none';
+  if (!location.protocol.startsWith('http')) { room = 'solo'; coins = '-'; return; }
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', room: value, token: localStorage.getItem('chToken') }));
+  ws.onclose = () => { room = 'offline'; setTimeout(() => join(value), 2000); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'welcome') { localStorage.setItem('chToken', m.token); room = value = m.room; coins = m.coins;
+      if (!spawned) { spawned = true; const k = (m.id - 1) % 16; car.position.set(k % 3 * 4 - 4, 0, -Math.floor(k / 3) * 8); }
+    }
+    if (m.t === 'coins') coins = m.coins;
+    if (m.t === 'repaired') { coins = m.coins; repair(); }
+    if (m.t === 'full') alert('That room is full. Reload and pick another.');
+    if (m.t !== 'snap') return;
+    count = m.n;
+    for (const [id, c] of remotes) if (!m.players.some(p => p[0] === id)) { scene.remove(c); remotes.delete(id); }
+    for (const [id, x, y, z, h, n, hp] of m.players) {
+      if (!remotes.has(id)) { const c = makeCar(0x2b6fd9); c.position.set(x, y, z); remotes.set(id, c); }
+      Object.assign(remotes.get(id), { goal: new V(x, y, z), h, n, hp });
+    }
+  };
+}
+$('kb').onclick = () => join($('room').value);
+$('pr').onclick = () => join('new');
+$('ph').onclick = () => { $('touch').style.display = 'flex'; join($('room').value); };
+
+const STEP = 1 / 120;
+function physics() {
+  cool -= STEP;
+  const fwd = new V(Math.sin(heading), 0, Math.cos(heading)), side = new V(fwd.z, 0, -fwd.x);
+  let f = vel.dot(fwd), s = vel.dot(side);
+  const power = engine > 0 ? 0.4 + engine / 170 : 0;
+  const boost = down('ShiftLeft', 'ShiftRight') && nitro > 0 && power > 0;
+  nitro = Math.max(0, Math.min(100, nitro + (boost ? -25 : 8) * STEP));
+  f += (down('KeyW', 'ArrowUp') * 16 * power - down('KeyS', 'ArrowDown') * (f > 1 ? 28 : 10) + (boost ? 22 : 0)) * STEP;
+  f *= 1 - (0.12 + Math.abs(f) * 0.003) * STEP;
+  s *= Math.exp(-(keys.Space ? 1.2 : 8) * STEP);
+  const pull = engine < 60 ? (60 - engine) / 600 : 0;
+  heading += (down('KeyA', 'ArrowLeft') - down('KeyD', 'ArrowRight') + pull) * Math.max(-1, Math.min(1, f / 10)) * (keys.Space ? 2.4 : 1.6) * STEP;
+  vel.copy(fwd).multiplyScalar(f).addScaledVector(side, s);
+  car.position.addScaledVector(vel, STEP);
+  const p = car.position;
+  for (const [x, z, half] of walls) {
+    const n = new V(p.x - Math.max(x - half, Math.min(x + half, p.x)), 0, p.z - Math.max(z - half, Math.min(z + half, p.z)));
+    const d = n.length();
+    if (d === 0 || d > 2) continue;
+    hitAt(n.divideScalar(d), 2 - d);
+  }
+  for (const r of remotes.values()) {
+    const n = p.clone().sub(r.position).setY(0), d = n.length();
+    if (d > 0 && d < 3.2) hitAt(n.divideScalar(d), 3.2 - d);
+  }
+  p.x = Math.max(-440, Math.min(440, p.x)); p.z = Math.max(-440, Math.min(440, p.z));
+  car.rotation.y = heading;
+  return { f, s, boost };
+}
+function hitAt(n, depth) {
+  car.position.addScaledVector(n, depth);
+  const into = vel.dot(n);
+  if (into >= 0) return;
+  crash(car.position.clone().addScaledVector(n, -1.8).setY(0.8), -into * 3.6);
+  vel.addScaledVector(n, -into * 1.3);
+}
+function flames(c, on) {
+  for (const f of c.flames) { f.visible = !!on; f.scale.z = 0.5 + Math.random() * 1.1; }
+}
+let last = performance.now(), acc = 0, sent = 0, emit = 0, st = { f: 0, s: 0, boost: false };
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; acc += dt;
+  while (acc >= STEP) { st = physics(); acc -= STEP; }
+  flames(car, st.boost);
+  for (const w of car.wheels) w.rotation.x += st.f * dt / 0.45;
+  emit += dt;
+  if (emit > 0.04) {
+    emit = 0;
+    if (Math.abs(st.s) > 4 || (keys.Space && Math.abs(st.f) > 8)) for (const i of [2, 3]) puff(car.wheels[i].getWorldPosition(new V()), 0xdddddd, 1);
+    if (engine < 60) puff(car.localToWorld(new V(0, 1.2, 1.5)), engine < 15 ? 0xff6600 : 0x444444, 0.9);
+  }
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const p = puffs[i]; p.life -= dt * 1.2; p.position.y += dt; p.scale.addScalar(dt * 2); p.material.opacity = p.life * 0.6;
+    if (p.life <= 0) { scene.remove(p); p.material.dispose(); puffs.splice(i, 1); }
+  }
+  for (const d of debris) {
+    d.vel.y -= 9.8 * dt; d.position.addScaledVector(d.vel, dt);
+    if (d.position.y < 0.2) { d.position.y = 0.2; d.vel.multiplyScalar(0.8); d.vel.y = Math.abs(d.vel.y) * 0.3; }
+    else d.rotation.x += dt * 4;
+  }
+  for (const r of remotes.values()) {
+    r.position.lerp(r.goal, Math.min(1, dt * 12)); r.rotation.y = r.h; flames(r, r.n);
+    if (r.hp < 60 && Math.random() < 0.2) puff(r.position.clone().setY(1.5), 0x444444);
+  }
+  if (now - sent > 50 && ws?.readyState === 1) {
+    sent = now; const p = car.position;
+    ws.send(JSON.stringify({ t: 'state', s: [p.x, p.y, p.z, heading, st.boost ? 1 : 0, engine] }));
+  }
+  const fwd = new V(Math.sin(heading), 0, Math.cos(heading));
+  camera.position.lerp(car.position.clone().addScaledVector(fwd, -9).setY(4.5), Math.min(1, dt * 6));
+  camera.lookAt(car.position.x, 1.2, car.position.z);
+  camera.fov += ((st.boost ? 80 : 65) - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix();
+  sun.position.copy(car.position).add(new V(30, 50, 20)); sun.target.position.copy(car.position);
+  $('hud').textContent = `${Math.abs(st.f * 3.6) | 0} km/h\nNitro ${nitro | 0}%\nEngine ${engine | 0}%\nCoins ${coins}\nRoom ${room} (${count})${engine > 0 ? '' : '\nWrecked: press R or Repair'}`;
+  renderer.render(scene, camera);
+});
+</script></html>
